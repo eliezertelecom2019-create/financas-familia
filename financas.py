@@ -7,7 +7,7 @@ import pandas as pd
 from datetime import datetime
 
 # --- CONFIGURAÇÕES DO TELEGRAM ---
-TELEGRAM_TOKEN = "8688837465:AAEC32Y_IAJ21TT9WVEHKw8x6ejgQCG6t6"
+TELEGRAM_TOKEN = "8840187134:AAECt4T_ZLkIVJTth9RV6FKHJOagpQCXkhk"
 TELEGRAM_CHAT_ID = "1245554938"
 
 st.set_page_config(page_title="Finanças da Família", page_icon="💰", layout="centered")
