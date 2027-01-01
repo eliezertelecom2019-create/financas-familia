@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 from datetime import datetime
 
 # --- CONFIGURAÇÕES DO TELEGRAM ---
-TELEGRAM_TOKEN = "COLE_O_NOVO_TOKEN_AQUI"
+TELEGRAM_TOKEN = "8840187134:AAECt4T_ZLkIVJTth9RV6FKHJOagpQCXkhk"
 TELEGRAM_CHAT_ID = "1245554938"
 
 st.set_page_config(page_title="Finanças da Família", page_icon="💰", layout="centered")
