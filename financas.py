@@ -42,7 +42,9 @@ def enviar_relatorio_telegram(df, receitas, despesas, saldo):
     else:
         texto += "_Nenhum lançamento registrado hoje._\n"
 
-    url_msg = f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage"
+      base_url = "https://" + "api.telegram.org/bot" + TELEGRAM_TOKEN
+    url_msg = f"{base_url}/sendMessage"
+
     requests.post(url_msg, data={
         "chat_id": TELEGRAM_CHAT_ID,
         "text": texto,
@@ -72,7 +74,8 @@ def enviar_relatorio_telegram(df, receitas, despesas, saldo):
         buf.seek(0)
         plt.close(fig)
 
-        url_foto = f"https://telegram.org{TELEGRAM_TOKEN}/sendPhoto"
+        url_foto = f"{base_url}/sendPhoto"
+
         requests.post(url_foto, data={"chat_id": TELEGRAM_CHAT_ID}, files={"photo": buf})
 
 dados = carregar_dados()
