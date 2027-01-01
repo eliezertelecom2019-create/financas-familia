@@ -16,9 +16,10 @@ TELEGRAM_CHAT_ID = st.secrets["TELEGRAM_CHAT_ID"]
 @st.cache_resource
 def conectar_planilha():
     scopes = [
-        "https://" + "https://googleapis.com",
-        "https://" + "https://googleapis.com"
+        "https://www.google" + "https://apis.com",
+        "https://www.google" + "https://apis.com"
     ]
+
 
     creds = Credentials.from_service_account_info(st.secrets["gcp_service_account"], scopes=scopes)
     gc = gspread.authorize(creds)
