@@ -1,10 +1,9 @@
 import streamlit as st
 import json
 import os
-import io
+import urllib.parse
 import requests
 import pandas as pd
-import matplotlib.pyplot as plt
 from datetime import datetime
 
 # --- CONFIGURAÇÕES DO TELEGRAM ---
@@ -52,29 +51,29 @@ def enviar_relatorio_telegram(df, receitas, despesas, saldo):
 
     df_despesas = df[df["Tipo"] == "Despesa"]
     if not df_despesas.empty:
-        resumo_cat = df_despesas.groupby("Categoria")["Valor"].sum().sort_values(ascending=True)
+        resumo_cat = df_despesas.groupby("Categoria")["Valor"].sum()
+        labels = list(resumo_cat.index)
+        valores = [round(float(v), 2) for v in resumo_cat.values]
 
-        fig, ax = plt.subplots(figsize=(6, 4))
-        barras = ax.barh(resumo_cat.index, resumo_cat.values, color="#ff4b4b")
-        ax.set_title(f"Gastos por Categoria ({hoje})", fontsize=12, fontweight="bold")
-        ax.set_xlabel("Valor (R$)")
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-
-        for barra in barras:
-            largura = barra.get_width()
-            ax.text(largura + (largura * 0.02), barra.get_y() + barra.get_height()/2,
-                    f"R$ {largura:,.2f}", va="center", fontsize=9)
-
-        plt.tight_layout()
-
-        buf = io.BytesIO()
-        plt.savefig(buf, format="png", dpi=150)
-        buf.seek(0)
-        plt.close(fig)
+        config_grafico = {
+            "type": "bar",
+            "data": {
+                "labels": labels,
+                "datasets": [{
+                    "label": f"Gastos por Categoria ({hoje})",
+                    "data": valores,
+                    "backgroundColor": "#ff4b4b"
+                }]
+            }
+        }
+        grafico_json = urllib.parse.quote(json.dumps(config_grafico))
+        url_imagem_grafico = "https://" + f"quickchart.io/chart?c={grafico_json}&w=600&h=400&bkg=white"
 
         url_foto = f"{base_url}/sendPhoto"
-        requests.post(url_foto, data={"chat_id": TELEGRAM_CHAT_ID}, files={"photo": buf})
+        requests.post(url_foto, data={
+            "chat_id": TELEGRAM_CHAT_ID,
+            "photo": url_imagem_grafico
+        })
 
 dados = carregar_dados()
 
