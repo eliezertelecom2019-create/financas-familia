@@ -9,7 +9,8 @@ from datetime import datetime, timezone, timedelta
 
 st.set_page_config(page_title="Finanças da Família", page_icon="💰", layout="centered")
 
-PLANILHA_ID = "1A_w5TSJcc9jI2l0SwgCIvo3fFvR13bzhJK1c5ADQuwE"
+PLANILHA_ID = "1A_w5TSJcc9jl2l0SwgCIvo3fFvR13bzhJK1c5ADQuwE"
+
 TELEGRAM_TOKEN = st.secrets["TELEGRAM_TOKEN"]
 TELEGRAM_CHAT_ID = st.secrets["TELEGRAM_CHAT_ID"]
 
