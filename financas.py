@@ -19,6 +19,7 @@ def conectar_planilha():
         "https://" + "https://googleapis.com",
         "https://" + "https://googleapis.com"
     ]
+
     creds = Credentials.from_service_account_info(st.secrets["gcp_service_account"], scopes=scopes)
     gc = gspread.authorize(creds)
     return gc.open_by_key(PLANILHA_ID).sheet1
