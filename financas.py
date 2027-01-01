@@ -1,132 +1,79 @@
-import streamlit as st
-import json
 import os
+import json
 import urllib.parse
 import requests
 import pandas as pd
-from datetime import datetime
+import gspread
+from google.oauth2.service_account import Credentials
+from datetime import datetime, timezone, timedelta
 
-# --- CONFIGURAÇÕES DO TELEGRAM ---
-TELEGRAM_TOKEN = "8840187134:AAECt4T_ZLkIVJTth9RV6FKHJOagpQCXkhk"
-TELEGRAM_CHAT_ID = "1245554938"
+TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
+TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
+CREDS_DICT = json.loads(os.environ["GOOGLE_CREDENTIALS_JSON"])
+PLANILHA_ID = "1A_w5TSJcc9jI2l0SwgCIvo3fFvR13bzhJK1c5ADQuwE"
 
-st.set_page_config(page_title="Finanças da Família", page_icon="💰", layout="centered")
-ARQUIVO = "dados_familia.json"
+scopes = [
+    "https://" + "https://googleapis.com",
+    "https://" + "https://googleapis.com"
+]
+creds = Credentials.from_service_account_info(CREDS_DICT, scopes=scopes)
+gc = gspread.authorize(creds)
+aba = gc.open_by_key(PLANILHA_ID).sheet1
 
-def carregar_dados():
-    if os.path.exists(ARQUIVO):
-        with open(ARQUIVO, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return []
+dados = aba.get_all_records()
+if not dados:
+    exit(0)
 
-def salvar_dados(dados):
-    with open(ARQUIVO, "w", encoding="utf-8") as f:
-        json.dump(dados, f, ensure_ascii=False, indent=2)
+df = pd.DataFrame(dados)
+df["VALOR"] = pd.to_numeric(df["VALOR"].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
 
-def enviar_relatorio_telegram(df, receitas, despesas, saldo):
-    hoje = datetime.now().strftime("%d/%m/%Y")
-    df_hoje = df[df["Data"] == hoje]
+fuso_br = timezone(timedelta(hours=-3))
+hoje = datetime.now(fuso_br).strftime("%d/%m/%Y")
+df_hoje = df[df["DATA"] == hoje]
 
-    texto = f"📊 *RELATÓRIO FINANCEIRO FAMILIAR ({hoje})*\n\n"
-    texto += f"🟢 *Entradas totais:* R$ {receitas:,.2f}\n"
-    texto += f"🔴 *Saídas totais:* R$ {despesas:,.2f}\n"
-    texto += f"💰 *Saldo atual:* R$ {saldo:,.2f}\n"
-    texto += "────────────────────\n"
+receitas = df[df["TIPO"] == "Receita"]["VALOR"].sum()
+despesas = df[df["TIPO"] == "Despesa"]["VALOR"].sum()
+saldo = receitas - despesas
 
-    if not df_hoje.empty:
-        texto += "*Lançamentos de hoje:*\n"
-        for _, row in df_hoje.iterrows():
-            sinal = "➕" if row["Tipo"] == "Receita" else "➖"
-            texto += f"{sinal} {row['Pessoa']} | {row['Categoria']}: R$ {row['Valor']:,.2f}\n"
-    else:
-        texto += "_Nenhum lançamento registrado hoje._\n"
+texto = f"🌙 *FECHAMENTO FINANCEIRO DO DIA ({hoje})*\n\n"
+texto += f"🟢 *Entradas totais:* R$ {receitas:,.2f}\n"
+texto += f"🔴 *Saídas totais:* R$ {despesas:,.2f}\n"
+texto += f"💰 *Saldo atual:* R$ {saldo:,.2f}\n"
+texto += "────────────────────\n"
 
-    base_url = "https://" + "api.telegram.org/bot" + TELEGRAM_TOKEN
-    url_msg = f"{base_url}/sendMessage"
-    requests.post(url_msg, data={
-        "chat_id": TELEGRAM_CHAT_ID,
-        "text": texto,
-        "parse_mode": "Markdown"
-    })
+if not df_hoje.empty:
+    texto += "*Lançamentos de hoje:*\n"
+    for _, row in df_hoje.iterrows():
+        sinal = "➕" if row["TIPO"] == "Receita" else "➖"
+        desc = f" ({row['DESCRIÇÃO']})" if str(row["DESCRIÇÃO"]).strip() else ""
+        texto += f"{sinal} {row['PESSOA']} | {row['CATEGORIA']}{desc} [{row['PAGAMENTO']}]: R$ {row['VALOR']:,.2f}\n"
+else:
+    texto += "_Nenhum lançamento registrado hoje._\n"
 
-    df_despesas = df[df["Tipo"] == "Despesa"]
-    if not df_despesas.empty:
-        resumo_cat = df_despesas.groupby("Categoria")["Valor"].sum()
-        labels = list(resumo_cat.index)
-        valores = [round(float(v), 2) for v in resumo_cat.values]
+base_url = "https://" + "api.telegram.org/bot" + TELEGRAM_TOKEN
+requests.post(f"{base_url}/sendMessage", data={
+    "chat_id": TELEGRAM_CHAT_ID,
+    "text": texto,
+    "parse_mode": "Markdown"
+})
 
-        config_grafico = {
-            "type": "bar",
-            "data": {
-                "labels": labels,
-                "datasets": [{
-                    "label": f"Gastos por Categoria ({hoje})",
-                    "data": valores,
-                    "backgroundColor": "#ff4b4b"
-                }]
-            }
+df_despesas = df[df["TIPO"] == "Despesa"]
+if not df_despesas.empty:
+    resumo_cat = df_despesas.groupby("CATEGORIA")["VALOR"].sum()
+    config_grafico = {
+        "type": "bar",
+        "data": {
+            "labels": list(resumo_cat.index),
+            "datasets": [{
+                "label": f"Gastos por Categoria ({hoje})",
+                "data": [round(float(v), 2) for v in resumo_cat.values],
+                "backgroundColor": "#ff4b4b"
+            }]
         }
-        grafico_json = urllib.parse.quote(json.dumps(config_grafico))
-        url_imagem_grafico = "https://" + f"quickchart.io/chart?c={grafico_json}&w=600&h=400&bkg=white"
-
-        url_foto = f"{base_url}/sendPhoto"
-        requests.post(url_foto, data={
-            "chat_id": TELEGRAM_CHAT_ID,
-            "photo": url_imagem_grafico
-        })
-
-dados = carregar_dados()
-
-st.title("📱 Controle Financeiro Familiar")
-aba1, aba2 = st.tabs(["➕ Novo Lançamento", "📊 Relatório"])
-
-with aba1:
-    with st.form("form_lancamento", clear_on_submit=True):
-        tipo = st.selectbox("Tipo", ["Despesa", "Receita"])
-        pessoa = st.text_input("Pessoa", placeholder="Ex: Pai, Mãe, Filho")
-        categoria = st.text_input("Categoria", placeholder="Ex: Mercado, Luz, Salário")
-        valor = st.number_input("Valor (R$)", min_value=0.0, format="%.2f", step=10.0)
-
-        if st.form_submit_button("Salvar Lançamento", use_container_width=True):
-            if valor > 0:
-                dados.append({
-                    "Data": datetime.now().strftime("%d/%m/%Y"),
-                    "Tipo": tipo,
-                    "Pessoa": pessoa.strip() or "Geral",
-                    "Categoria": categoria.strip() or "Outros",
-                    "Valor": valor
-                })
-                salvar_dados(dados)
-                st.success("✅ Lançamento salvo com sucesso!")
-                st.rerun()
-            else:
-                st.error("⚠️ Digite um valor maior que zero.")
-
-with aba2:
-    if not dados:
-        st.info("Nenhum lançamento registrado ainda.")
-    else:
-        df = pd.DataFrame(dados)
-        receitas = df[df["Tipo"] == "Receita"]["Valor"].sum()
-        despesas = df[df["Tipo"] == "Despesa"]["Valor"].sum()
-        saldo = receitas - despesas
-
-        col1, col2, col3 = st.columns(3)
-        col1.metric("Entradas", f"R$ {receitas:,.2f}")
-        col2.metric("Saídas", f"R$ {despesas:,.2f}")
-        col3.metric("Saldo", f"R$ {saldo:,.2f}")
-
-        if st.button("📤 Enviar Resumo e Gráfico para o Telegram", type="primary", use_container_width=True):
-            with st.spinner("Gerando gráfico e enviando para o Telegram..."):
-                enviar_relatorio_telegram(df, receitas, despesas, saldo)
-            st.success("✅ Relatório e gráfico enviados para o Telegram!")
-
-        st.divider()
-        st.subheader("Gastos por Categoria")
-        df_despesas = df[df["Tipo"] == "Despesa"]
-        if not df_despesas.empty:
-            resumo_cat = df_despesas.groupby("Categoria")["Valor"].sum().reset_index()
-            st.bar_chart(resumo_cat, x="Categoria", y="Valor")
-
-        st.subheader("Histórico de Lançamentos")
-        st.dataframe(df.iloc[::-1], use_container_width=True, hide_index=True)
+    }
+    grafico_json = urllib.parse.quote(json.dumps(config_grafico))
+    url_foto = "https://" + f"quickchart.io/chart?c={grafico_json}&w=600&h=400&bkg=white"
+    requests.post(f"{base_url}/sendPhoto", data={
+        "chat_id": TELEGRAM_CHAT_ID,
+        "photo": url_foto
+    })
