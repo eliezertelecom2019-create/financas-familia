@@ -1,5 +1,6 @@
 import os
 import json
+import tomllib
 import urllib.parse
 import requests
 import pandas as pd
@@ -9,7 +10,13 @@ from datetime import datetime, timezone, timedelta
 
 TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
 TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
-CREDS_DICT = json.loads(os.environ["GOOGLE_CREDENTIALS_JSON"])
+
+raw_creds = os.environ["GOOGLE_CREDENTIALS_JSON"].strip()
+if raw_creds.startswith("{"):
+    CREDS_DICT = json.loads(raw_creds)
+else:
+    dados_toml = tomllib.loads(raw_creds)
+    CREDS_DICT = dados_toml.get("gcp_service_account", dados_toml)
 
 scopes = ["https://www.googleapis" + ".com/auth/spreadsheets", "https://www.googleapis" + ".com/auth/drive"]
 creds = Credentials.from_service_account_info(CREDS_DICT, scopes=scopes)
