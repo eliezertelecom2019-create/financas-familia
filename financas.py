@@ -19,7 +19,8 @@ def conectar_planilha():
     scopes = ["https://www.googleapis" + ".com/auth/spreadsheets", "https://www.googleapis" + ".com/auth/drive"]
     creds = Credentials.from_service_account_info(st.secrets["gcp_service_account"], scopes=scopes)
     gc = gspread.authorize(creds)
-    return gc.open_by_key(PLANILHA_ID).sheet1
+    return gc.open("Financeiro_Familiar").sheet1
+
 
 aba = conectar_planilha()
 
