@@ -40,29 +40,33 @@ def carregar_dados():
     df = pd.DataFrame(dados, columns=["LINHA"] + colunas)
     df["VALOR"] = limpar_moeda(df["VALOR"])
     df["RESERVA EMERGENCIA"] = limpar_moeda(df["RESERVA EMERGENCIA"])
+    
+    # Extrai Mes/Ano (MM/AAAA) a partir da data DD/MM/AAAA
+    datas_dt = pd.to_datetime(df["DATA"], format="%d/%m/%Y", errors="coerce")
+    df["MES_ANO"] = datas_dt.dt.strftime("%m/%Y").fillna("Sem Data")
     return df
 
-def enviar_relatorio_telegram(df, receitas, despesas, saldo, total_reserva):
+def enviar_relatorio_telegram(df_filtrado, receitas, despesas, saldo, total_reserva, periodo_titulo):
     fuso_br = timezone(timedelta(hours=-3))
     hoje = datetime.now(fuso_br).strftime("%d/%m/%Y")
-    df_hoje = df[df["DATA"] == hoje]
+    df_hoje = df_filtrado[df_filtrado["DATA"] == hoje]
 
-    texto = f"📊 *RELATÓRIO FINANCEIRO FAMILIAR ({hoje})*\n\n"
-    texto += f"🟢 *Entradas totais:* R$ {receitas:,.2f}\n"
-    texto += f"🔴 *Saídas totais:* R$ {despesas:,.2f}\n"
-    texto += f"💰 *Saldo atual:* R$ {saldo:,.2f}\n"
+    texto = f"📊 *RELATÓRIO FINANCEIRO ({periodo_titulo})*\n\n"
+    texto += f"🟢 *Entradas:* R$ {receitas:,.2f}\n"
+    texto += f"🔴 *Saídas:* R$ {despesas:,.2f}\n"
+    texto += f"💰 *Saldo:* R$ {saldo:,.2f}\n"
     texto += f"🛡️ *Reserva de Emergência:* R$ {total_reserva:,.2f}\n"
     texto += "────────────────────\n"
 
     if not df_hoje.empty:
-        texto += "*Lançamentos de hoje:*\n"
+        texto += f"*Lançamentos de hoje ({hoje}):*\n"
         for _, row in df_hoje.iterrows():
             sinal = "➕" if row["TIPO"] == "Receita" else "➖"
             desc = f" ({row['DESCRIÇÃO']})" if str(row["DESCRIÇÃO"]).strip() else ""
             res_txt = f" | 🛡️ Reserva: R$ {row['RESERVA EMERGENCIA']:,.2f}" if row["RESERVA EMERGENCIA"] > 0 else ""
             texto += f"{sinal} {row['PESSOA']} | {row['CATEGORIA']}{desc} [{row['PAGAMENTO']}]: R$ {row['VALOR']:,.2f}{res_txt}\n"
     else:
-        texto += "_Nenhum lançamento registrado hoje._\n"
+        texto += f"_Nenhum lançamento registrado hoje ({hoje})._\n"
 
     base_url = "https://" + "api.telegram.org/bot" + TELEGRAM_TOKEN
     requests.post(f"{base_url}/sendMessage", data={
@@ -71,7 +75,7 @@ def enviar_relatorio_telegram(df, receitas, despesas, saldo, total_reserva):
         "parse_mode": "Markdown"
     })
 
-    df_despesas = df[df["TIPO"] == "Despesa"]
+    df_despesas = df_filtrado[df_filtrado["TIPO"] == "Despesa"]
     if not df_despesas.empty:
         resumo_cat = df_despesas.groupby("CATEGORIA")["VALOR"].sum()
         config_grafico = {
@@ -79,7 +83,7 @@ def enviar_relatorio_telegram(df, receitas, despesas, saldo, total_reserva):
             "data": {
                 "labels": list(resumo_cat.index),
                 "datasets": [{
-                    "label": f"Gastos por Categoria ({hoje})",
+                    "label": f"Gastos por Categoria ({periodo_titulo})",
                     "data": [round(float(v), 2) for v in resumo_cat.values],
                     "backgroundColor": "#ff4b4b"
                 }]
@@ -130,10 +134,24 @@ with aba2:
     if df.empty:
         st.info("Nenhum lançamento registrado na planilha ainda.")
     else:
-        receitas = df[df["TIPO"] == "Receita"]["VALOR"].sum()
-        despesas = df[df["TIPO"] == "Despesa"]["VALOR"].sum()
+        # Filtro por Mês/Ano (já abre selecionado no mês atual)
+        fuso_br = timezone(timedelta(hours=-3))
+        mes_atual = datetime.now(fuso_br).strftime("%m/%Y")
+        meses_disponiveis = sorted(df["MES_ANO"].unique().tolist(), reverse=True)
+        opcoes_filtro = ["Todos os meses"] + meses_disponiveis
+        indice_padrao = opcoes_filtro.index(mes_atual) if mes_atual in opcoes_filtro else 0
+
+        mes_selecionado = st.selectbox("📅 Filtrar por Mês:", opcoes_filtro, index=indice_padrao)
+
+        if mes_selecionado == "Todos os meses":
+            df_filtrado = df.copy()
+        else:
+            df_filtrado = df[df["MES_ANO"] == mes_selecionado]
+
+        receitas = df_filtrado[df_filtrado["TIPO"] == "Receita"]["VALOR"].sum()
+        despesas = df_filtrado[df_filtrado["TIPO"] == "Despesa"]["VALOR"].sum()
         saldo = receitas - despesas
-        total_reserva = df["RESERVA EMERGENCIA"].sum()
+        total_reserva = df_filtrado["RESERVA EMERGENCIA"].sum()
 
         col1, col2 = st.columns(2)
         col1.metric("🟢 Entradas", f"R$ {receitas:,.2f}")
@@ -145,23 +163,26 @@ with aba2:
 
         if st.button("📤 Enviar Resumo e Gráfico Agora", type="primary", use_container_width=True):
             with st.spinner("Gerando gráfico e enviando..."):
-                enviar_relatorio_telegram(df, receitas, despesas, saldo, total_reserva)
+                enviar_relatorio_telegram(df_filtrado, receitas, despesas, saldo, total_reserva, mes_selecionado)
             st.success("✅ Enviado para o Telegram!")
 
         st.divider()
-        st.subheader("Gastos por Categoria")
-        df_despesas = df[df["TIPO"] == "Despesa"]
+        st.subheader(f"Gastos por Categoria ({mes_selecionado})")
+        df_despesas = df_filtrado[df_filtrado["TIPO"] == "Despesa"]
         if not df_despesas.empty:
             resumo_cat = df_despesas.groupby("CATEGORIA")["VALOR"].sum().reset_index()
             st.bar_chart(resumo_cat, x="CATEGORIA", y="VALOR")
+        else:
+            st.info("Nenhuma despesa registrada neste período.")
 
         st.subheader("Histórico da Planilha")
-        st.dataframe(df.iloc[::-1], use_container_width=True, hide_index=True)
+        colunas_exibir = ["LINHA", "DATA", "TIPO", "PESSOA", "CATEGORIA", "DESCRIÇÃO", "PAGAMENTO", "VALOR", "RESERVA EMERGENCIA"]
+        st.dataframe(df_filtrado[colunas_exibir].iloc[::-1], use_container_width=True, hide_index=True)
 
         with st.expander("🗑️ Desfazer ou Excluir Lançamento"):
             opcoes = {
                 f"Linha {row['LINHA']} | {row['DATA']} - {row['CATEGORIA']} (R$ {row['VALOR']:,.2f})": int(row["LINHA"])
-                for _, row in df.iloc[::-1].iterrows()
+                for _, row in df_filtrado.iloc[::-1].iterrows()
             }
             selecionado = st.selectbox("Escolha o lançamento para apagar:", list(opcoes.keys()))
             if st.button("Apagar Lançamento Selecionado", use_container_width=True):
