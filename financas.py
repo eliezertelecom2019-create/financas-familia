@@ -113,7 +113,7 @@ with aba2:
         st.info("Nenhum lançamento registrado na planilha ainda.")
     
         
-            else:
+    else:
         df = pd.DataFrame(dados)
         df.columns = [str(c).strip().upper() for c in df.columns]
         df["VALOR"] = pd.to_numeric(df["VALOR"].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
