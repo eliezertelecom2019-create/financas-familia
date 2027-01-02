@@ -9,8 +9,6 @@ from datetime import datetime, timezone, timedelta
 
 st.set_page_config(page_title="Finanças da Família", page_icon="💰", layout="centered")
 
-PLANILHA_ID = "1A_w5TSJcc9jl2l0SwgCIvo3fFvR13bzhJK1c5ADQuwE"
-
 TELEGRAM_TOKEN = st.secrets["TELEGRAM_TOKEN"]
 TELEGRAM_CHAT_ID = st.secrets["TELEGRAM_CHAT_ID"]
 
@@ -21,12 +19,17 @@ def conectar_planilha():
     gc = gspread.authorize(creds)
     return gc.open("Financeiro_Familiar").sheet1
 
-
 aba = conectar_planilha()
 
 def carregar_dados():
-    registros = aba.get_all_records()
-    return registros if registros else []
+    linhas = aba.get_all_values()
+    if len(linhas) <= 1:
+        return pd.DataFrame()
+    colunas = ["DATA", "TIPO", "PESSOA", "CATEGORIA", "DESCRIÇÃO", "PAGAMENTO", "VALOR"]
+    dados = [linha[:7] + [""] * (7 - len(linha)) for linha in linhas[1:] if any(linha)]
+    df = pd.DataFrame(dados, columns=colunas)
+    df["VALOR"] = pd.to_numeric(df["VALOR"].astype(str).str.replace("R$", "", regex=False).str.replace(",", ".").str.strip(), errors="coerce").fillna(0.0)
+    return df
 
 def enviar_relatorio_telegram(df, receitas, despesas, saldo):
     fuso_br = timezone(timedelta(hours=-3))
@@ -108,18 +111,10 @@ with aba1:
                 st.error("⚠️ Digite um valor maior que zero.")
 
 with aba2:
-    dados = carregar_dados()
-    if not dados:
+    df = carregar_dados()
+    if df.empty:
         st.info("Nenhum lançamento registrado na planilha ainda.")
-    
-        
     else:
-        df = pd.DataFrame(dados)
-        df.columns = [str(c).strip().upper() for c in df.columns]
-        df["VALOR"] = pd.to_numeric(df["VALOR"].astype(str).str.replace(",", "."), errors="coerce").fillna(0.0)
-
-    
-
         receitas = df[df["TIPO"] == "Receita"]["VALOR"].sum()
         despesas = df[df["TIPO"] == "Despesa"]["VALOR"].sum()
         saldo = receitas - despesas
@@ -143,3 +138,27 @@ with aba2:
 
         st.subheader("Histórico da Planilha")
         st.dataframe(df.iloc[::-1], use_container_width=True, hide_index=True)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
